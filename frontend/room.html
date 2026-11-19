@@ -42,8 +42,18 @@
                         <option value="60">60</option>
                     </select>
                 </label>
+                <label for="bitrate-select">
+                    Bitrate máximo
+                    <select id="bitrate-select">
+                        <option value="1000000">1 Mbps</option>
+                        <option value="2000000">2 Mbps</option>
+                        <option value="4000000" selected>4 Mbps</option>
+                        <option value="6000000">6 Mbps</option>
+                        <option value="8000000">8 Mbps</option>
+                    </select>
+                </label>
                 <span id="codec-status" role="status" aria-live="polite">Codec: aguardando conexão de vídeo</span>
-                <small>O navegador pode ajustar a qualidade conforme a tela e o dispositivo.</small>
+                <small>O navegador pode transmitir abaixo do limite conforme a rede e o dispositivo.</small>
             </section>
             <div id="footer-actions">
                 <button id="share-btn" class="btn-success" disabled>Compartilhar Tela</button>

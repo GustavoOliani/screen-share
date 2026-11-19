@@ -159,7 +159,7 @@ class WebRtcService {
         }
     }
 
-    async toggleScreenShare({ width, height, frameRate }) {
+    async toggleScreenShare({ width, height, frameRate, maxBitrate = 4_000_000 }) {
         if (this.localStream) {
             await this.stopScreenShare();
             return;
@@ -167,6 +167,7 @@ class WebRtcService {
 
         try {
             await this.pendingScreenShareStop;
+            this.maxVideoBitrate = maxBitrate;
             this.localStream = await navigator.mediaDevices.getDisplayMedia({
                 video: {
                     width: { ideal: width },
@@ -255,7 +256,22 @@ class WebRtcService {
             if (sender) {
                 await sender.replaceTrack(track);
             } else {
-                state.localSenders.set(track.kind, peerConnection.addTrack(track, stream));
+                const newSender = peerConnection.addTrack(track, stream);
+                state.localSenders.set(track.kind, newSender);
+            }
+
+            if (track.kind === 'video' && this.maxVideoBitrate) {
+                const videoSender = state.localSenders.get(track.kind);
+                if (typeof videoSender.getParameters !== 'function'
+                    || typeof videoSender.setParameters !== 'function') {
+                    throw new Error('Este navegador não permite configurar o bitrate máximo do vídeo.');
+                }
+                const parameters = videoSender.getParameters();
+                if (!parameters.encodings?.length) {
+                    throw new Error('Não foi possível acessar a codificação de vídeo para limitar o bitrate.');
+                }
+                parameters.encodings[0].maxBitrate = this.maxVideoBitrate;
+                await videoSender.setParameters(parameters);
             }
         }
         this.applyVideoCodecPreferences(peerConnection);

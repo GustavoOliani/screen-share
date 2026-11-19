@@ -11,6 +11,7 @@ const placeholder = document.getElementById('placeholder-card');
 const shareButton = document.getElementById('share-btn');
 const resolutionSelect = document.getElementById('resolution-select');
 const frameRateSelect = document.getElementById('frame-rate-select');
+const bitrateSelect = document.getElementById('bitrate-select');
 const codecStatus = document.getElementById('codec-status');
 const localScreenId = '__local-screen__';
 const mediaService = new window.WebRtcService({
@@ -24,6 +25,7 @@ const mediaService = new window.WebRtcService({
             shareButton.className = 'btn-danger';
             resolutionSelect.disabled = true;
             frameRateSelect.disabled = true;
+            bitrateSelect.disabled = true;
             addVideoTile(localScreenId, stream);
         },
         onLocalScreenShareEnded: () => {
@@ -31,6 +33,7 @@ const mediaService = new window.WebRtcService({
             shareButton.className = 'btn-success';
             resolutionSelect.disabled = false;
             frameRateSelect.disabled = false;
+            bitrateSelect.disabled = false;
             removeVideoTile(localScreenId);
         },
         onIceConnectionState: handleIceConnectionState,
@@ -259,7 +262,8 @@ function leaveRoom() {
 shareButton.addEventListener('click', () => {
     const [width, height] = resolutionSelect.value.split('x').map(Number);
     const frameRate = Number(frameRateSelect.value);
-    mediaService.toggleScreenShare({ width, height, frameRate });
+    const maxBitrate = Number(bitrateSelect.value);
+    mediaService.toggleScreenShare({ width, height, frameRate, maxBitrate });
 });
 document.querySelector('.btn-danger:last-child').addEventListener('click', leaveRoom);
 connect();

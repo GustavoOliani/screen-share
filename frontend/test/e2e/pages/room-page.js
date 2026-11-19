@@ -84,6 +84,7 @@ class RoomPage {
         this.localScreenTile = page.locator('#card-__local-screen__');
         this.resolutionSelect = page.locator('#resolution-select');
         this.frameRateSelect = page.locator('#frame-rate-select');
+        this.bitrateSelect = page.locator('#bitrate-select');
     }
 
     async installScreenCaptureSimulation() {
@@ -107,6 +108,7 @@ class RoomPage {
         await expect(this.localScreenTile).toBeVisible();
         await expect(this.resolutionSelect).toBeDisabled();
         await expect(this.frameRateSelect).toBeDisabled();
+        await expect(this.bitrateSelect).toBeDisabled();
     }
 
     async closeCapturedWindow() {
@@ -118,6 +120,7 @@ class RoomPage {
         await expect(this.localScreenTile).toHaveCount(0);
         await expect(this.resolutionSelect).toBeEnabled();
         await expect(this.frameRateSelect).toBeEnabled();
+        await expect(this.bitrateSelect).toBeEnabled();
         await expect(this.connectionStatus).toHaveText('Conectado');
     }
 

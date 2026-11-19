@@ -86,7 +86,16 @@ function createHarness() {
                 track,
                 stream,
                 replacements: [],
+                parameters: { encodings: [{}] },
+                setParametersError: null,
                 replaceTrackError: null,
+                getParameters() {
+                    return this.parameters;
+                },
+                async setParameters(parameters) {
+                    if (this.setParametersError) throw this.setParametersError;
+                    this.parameters = parameters;
+                },
                 replaceTrack: async (newTrack) => {
                     if (sender.replaceTrackError) throw sender.replaceTrackError;
                     sender.replacements.push(newTrack);
@@ -234,6 +243,41 @@ test('shares, ends a closed source, then reuses senders to share again', async (
     assert.equal(handlers.onLocalScreenShareStarted.calls.length, 2);
     assert.equal(handlers.onLocalScreenShareEnded.calls.length, 1);
     assert.equal(peerConnections.length, 1);
+});
+
+test('applies the selected maximum bitrate to the outgoing video sender', async () => {
+    const { navigator, service } = createHarness();
+    service.setLocalParticipantId('alice');
+    const peerConnection = service.addPeer('bob');
+    navigator.mediaDevices.getDisplayMedia = async () =>
+        new FakeStream([new FakeTrack('video'), new FakeTrack('audio', 'audio')]);
+
+    await service.toggleScreenShare({
+        width: 1920,
+        height: 1080,
+        frameRate: 30,
+        maxBitrate: 6_000_000
+    });
+
+    assert.equal(peerConnection.getSenders()[0].parameters.encodings[0].maxBitrate, 6_000_000);
+    assert.equal(peerConnection.getSenders()[1].parameters.encodings[0].maxBitrate, undefined);
+});
+
+test('applies the selected maximum bitrate when a peer joins during a share', async () => {
+    const { navigator, service } = createHarness();
+    navigator.mediaDevices.getDisplayMedia = async () =>
+        new FakeStream([new FakeTrack('video')]);
+    await service.toggleScreenShare({
+        width: 1920,
+        height: 1080,
+        frameRate: 30,
+        maxBitrate: 2_000_000
+    });
+
+    const peerConnection = service.addPeer('bob');
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(peerConnection.getSenders()[0].parameters.encodings[0].maxBitrate, 2_000_000);
 });
 
 test('starts with an active peer, stops on button toggle, and safely ignores a second stop', async () => {
