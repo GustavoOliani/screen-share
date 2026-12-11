@@ -301,7 +301,7 @@ function updateFullscreenButton() {
         document.fullscreenElement === video
         || video.webkitDisplayingFullscreen
     );
-    fullscreenButton.disabled = !video;
+    fullscreenButton.hidden = !video;
     fullscreenButton.innerText = isFullscreen ? 'Sair da tela cheia' : 'Tela cheia';
     fullscreenButton.setAttribute('aria-pressed', String(Boolean(isFullscreen)));
 }

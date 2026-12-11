@@ -79,9 +79,11 @@ describe('Regras de negócio do compartilhamento de tela', { timeout: 120_000 },
     });
 
     test('Permite abrir a transmissão principal em tela cheia nos navegadores móveis', async () => {
+        await viewer.page.setViewportSize({ width: 390, height: 844 });
         await host.startScreenShare();
         await viewer.expectRemoteScreenColor('red');
-        await expect(viewer.fullscreenButton).toBeEnabled();
+        await expect(viewer.fullscreenButton).toBeVisible();
+        await expect(viewer.fullscreenButton).toBeInViewport();
 
         await viewer.page.evaluate(() => {
             const video = document.querySelector('#main-video-container .video-tile.is-main video');

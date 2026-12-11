@@ -23,8 +23,9 @@ button {
     flex: 1; min-height: 0; padding: 12px 20px; display: flex; flex-direction: column; gap: 12px;
 }
 #main-video-container {
-    flex: 1; min-height: 0; display: flex; justify-content: center; align-items: stretch;
+    position: relative; flex: 1; min-height: 0; display: flex; justify-content: center; align-items: stretch;
 }
+#fullscreen-btn { position: absolute; right: 12px; bottom: 12px; z-index: 2; }
 .placeholder-message {
     width: 100%; display: flex; align-items: center; justify-content: center;
     color: #777; background-color: #1e1e1e; border-radius: 10px;
