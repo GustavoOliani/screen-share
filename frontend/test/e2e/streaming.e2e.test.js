@@ -80,6 +80,7 @@ describe('Regras de negócio do compartilhamento de tela', { timeout: 120_000 },
 
     test('Permite abrir a transmissão principal em tela cheia nos navegadores móveis', async () => {
         await viewer.page.setViewportSize({ width: 390, height: 844 });
+        await expect(viewer.fullscreenButton).toBeHidden();
         await host.startScreenShare();
         await viewer.expectRemoteScreenColor('red');
         await expect(viewer.fullscreenButton).toBeVisible();

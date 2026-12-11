@@ -11,6 +11,7 @@ button {
     display: flex; width: 44px; height: 44px; padding: 0; align-items: center;
     justify-content: center; background-color: #3a3a3a; color: white;
 }
+#fullscreen-btn[hidden] { display: none; }
 .btn-secondary:hover { background-color: #555; }
 .btn-secondary svg {
     width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2;
