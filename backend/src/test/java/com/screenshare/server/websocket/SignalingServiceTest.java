@@ -108,11 +108,29 @@ class SignalingServiceTest {
                 "attempt", 1,
                 "state", "checking",
                 "peerId", "peer-1"));
+        signalingService.handleMessage(participant, Map.of(
+                "type", "DIAGNOSTIC",
+                "event", "video_rtp_stats",
+                "attempt", 1,
+                "state", "i12_d10_o7",
+                "peerId", "peer-1"));
+        signalingService.handleMessage(participant, Map.of(
+                "type", "DIAGNOSTIC",
+                "event", "video_playback_state",
+                "attempt", 1,
+                "state", "waiting",
+                "peerId", "peer-1"));
 
         verify(participant, never()).close(CloseStatus.BAD_DATA);
         assertTrue(output.getOut().contains(
                 "client_telemetry sessionId=participant event=ice_connection_state "
                         + "attempt=1 state=checking peerId=peer-1"));
+        assertTrue(output.getOut().contains(
+                "client_telemetry sessionId=participant event=video_rtp_stats "
+                        + "attempt=1 state=i12_d10_o7 peerId=peer-1"));
+        assertTrue(output.getOut().contains(
+                "client_telemetry sessionId=participant event=video_playback_state "
+                        + "attempt=1 state=waiting peerId=peer-1"));
     }
 
     @Test

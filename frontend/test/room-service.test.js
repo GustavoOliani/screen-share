@@ -82,6 +82,21 @@ test('opens the socket and sends the room password in the JOIN message', () => {
     assert.deepEqual(JSON.parse(socket.sent[0]), { type: 'JOIN', roomPassword: 'secret' });
 });
 
+test('sends allowlisted video diagnostics after joining the room', () => {
+    const { service } = createService();
+    const socket = openSocket(service);
+
+    service.reportDiagnostic('video_rtp_stats', 'i12_d10_o7', 'peer-1');
+
+    assert.deepEqual(JSON.parse(socket.sent.at(-1)), {
+        type: 'DIAGNOSTIC',
+        event: 'video_rtp_stats',
+        attempt: 0,
+        state: 'i12_d10_o7',
+        peerId: 'peer-1'
+    });
+});
+
 test('reports a synchronous socket construction error', () => {
     const { handlers, service } = createService();
     FakeWebSocket.nextError = new Error('invalid URL');

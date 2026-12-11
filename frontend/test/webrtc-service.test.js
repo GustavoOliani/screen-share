@@ -24,11 +24,19 @@ class FakeTrack {
     }
 
     addEventListener(type, listener, options) {
-        this.listeners.set(type, { listener, options });
+        const listeners = this.listeners.get(type) || [];
+        listeners.push({ listener, options });
+        this.listeners.set(type, listeners);
     }
 
     end() {
-        this.listeners.get('ended')?.listener();
+        this.emit('ended');
+    }
+
+    emit(type) {
+        for (const { listener } of this.listeners.get(type) || []) {
+            listener();
+        }
     }
 
     stop() {
@@ -264,6 +272,31 @@ test('applies the selected maximum bitrate to the outgoing video sender', async 
     assert.equal(peerConnection.getSenders()[1].parameters.encodings[0].maxBitrate, undefined);
 });
 
+test('requests low-resolution, low-frame-rate capture without audio when disabled', async () => {
+    const { navigator, service } = createHarness();
+    let captureOptions;
+    navigator.mediaDevices.getDisplayMedia = async options => {
+        captureOptions = options;
+        return new FakeStream([new FakeTrack('video')]);
+    };
+
+    await service.toggleScreenShare({
+        width: 854,
+        height: 480,
+        frameRate: 15,
+        audio: false
+    });
+
+    assert.deepEqual(captureOptions, {
+        video: {
+            width: { ideal: 854 },
+            height: { ideal: 480 },
+            frameRate: { ideal: 15 }
+        },
+        audio: false
+    });
+});
+
 test('applies the selected maximum bitrate when a peer joins during a share', async () => {
     const { navigator, service } = createHarness();
     navigator.mediaDevices.getDisplayMedia = async () =>
@@ -405,6 +438,42 @@ test('forwards remote streams and reports ended remote video tracks', () => {
 
     assert.deepEqual(handlers.onRemoteStream.calls, [['bob', stream]]);
     assert.deepEqual(handlers.onRemoteStreamEnded.calls, [['bob']]);
+});
+
+test('reports remote video track state and sanitized RTP frame counters', async () => {
+    const { handlers, service } = createHarness();
+    const peerConnection = service.addPeer('bob');
+    peerConnection.stats = new Map([
+        ['inbound', {
+            type: 'inbound-rtp',
+            kind: 'video',
+            framesReceived: 12,
+            framesDecoded: 10
+        }],
+        ['outbound', {
+            type: 'outbound-rtp',
+            kind: 'video',
+            framesEncoded: 7
+        }]
+    ]);
+    const videoTrack = new FakeTrack('remote-video');
+
+    peerConnection.ontrack({ streams: [], track: videoTrack });
+    videoTrack.emit('mute');
+    videoTrack.emit('unmute');
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.ok(handlers.onDiagnostic.calls.some(call =>
+        JSON.stringify(call) === JSON.stringify(['remote_video_track_state', 'received', 'bob'])));
+    assert.ok(handlers.onDiagnostic.calls.some(call =>
+        JSON.stringify(call) === JSON.stringify(['remote_video_track_state', 'muted', 'bob'])));
+    assert.ok(handlers.onDiagnostic.calls.some(call =>
+        JSON.stringify(call) === JSON.stringify(['remote_video_track_state', 'unmuted', 'bob'])));
+    assert.ok(handlers.onDiagnostic.calls.some(call =>
+        JSON.stringify(call) === JSON.stringify(['video_rtp_stats', 'i12_d10_o7', 'bob'])));
+
+    service.removePeer('bob');
+    assert.equal(service.peerStates.size, 0);
 });
 
 test('creates an offer after negotiation and reports failures', async () => {

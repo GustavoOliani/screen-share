@@ -31,9 +31,11 @@ public class SignalingService {
     private static final Set<String> DIAGNOSTIC_EVENTS = Set.of(
             "socket_opened", "join_sent", "room_joined", "socket_error", "socket_closed",
             "reconnect_scheduled", "reconnect_started", "join_timeout", "ice_connection_state",
-            "peer_connection_state", "signaling_state", "candidate_pair", "offer_error",
-            "answer_error", "candidate_error", "candidate_send_error", "track_setup_error",
-            "track_stop_error", "capture_error", "message_error", "media_error");
+            "peer_connection_state", "signaling_state", "candidate_pair",
+            "remote_video_track_state", "video_playback_state", "video_rtp_stats",
+            "video_rtp_stats_error", "offer_error", "answer_error", "candidate_error",
+            "candidate_send_error", "track_setup_error", "track_stop_error", "capture_error",
+            "message_error", "media_error");
     private static final Pattern SAFE_DIAGNOSTIC_VALUE = Pattern.compile("[A-Za-z0-9_-]{1,40}");
     private static final Pattern SAFE_PEER_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final long DIAGNOSTIC_WINDOW_NANOS = TimeUnit.MINUTES.toNanos(1);

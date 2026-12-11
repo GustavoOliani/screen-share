@@ -29,6 +29,7 @@
                 <label for="resolution-select">
                     Resolução
                     <select id="resolution-select">
+                        <option value="854x480">480p</option>
                         <option value="1280x720">720p</option>
                         <option value="1920x1080" selected>1080p</option>
                         <option value="2560x1440">1440p</option>
@@ -42,6 +43,10 @@
                         <option value="60">60</option>
                     </select>
                 </label>
+                <label for="audio-enabled">
+                    <input id="audio-enabled" type="checkbox" checked>
+                    Capturar áudio
+                </label>
                 <label for="bitrate-select">
                     Bitrate máximo
                     <select id="bitrate-select">
@@ -53,9 +58,11 @@
                     </select>
                 </label>
                 <span id="codec-status" role="status" aria-live="polite">Codec: aguardando conexão de vídeo</span>
+                <small>Para reduzir a carga do computador, experimente 480p, 15 FPS e áudio desligado.</small>
                 <small>O navegador pode transmitir abaixo do limite conforme a rede e o dispositivo.</small>
             </section>
             <div id="footer-actions">
+                <button id="fullscreen-btn" class="btn-secondary" type="button" disabled>Tela cheia</button>
                 <button id="share-btn" class="btn-success" disabled>Compartilhar Tela</button>
                 <button class="btn-danger">Sair da Sala</button>
             </div>

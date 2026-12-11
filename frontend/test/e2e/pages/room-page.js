@@ -50,7 +50,7 @@ function installScreenCaptureSimulation() {
 
     Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', {
         configurable: true,
-        value: async () => {
+        value: async options => {
             const captureNumber = captures.length + 1;
             const canvas = document.createElement('canvas');
             canvas.width = 320;
@@ -69,7 +69,7 @@ function installScreenCaptureSimulation() {
             const stream = canvas.captureStream(15);
             const track = stream.getVideoTracks()[0];
             track.addEventListener('ended', () => clearInterval(timer), { once: true });
-            captures.push({ stream, track });
+            captures.push({ stream, track, options });
             return stream;
         }
     });
@@ -96,9 +96,11 @@ class RoomPage {
         this.shareButton = page.locator('#share-btn');
         this.connectionStatus = page.locator('#connection-status');
         this.participantsHeading = page.locator('#participants-heading');
+        this.fullscreenButton = page.locator('#fullscreen-btn');
         this.localScreenTile = page.locator('#card-__local-screen__');
         this.resolutionSelect = page.locator('#resolution-select');
         this.frameRateSelect = page.locator('#frame-rate-select');
+        this.audioEnabledCheckbox = page.locator('#audio-enabled');
         this.bitrateSelect = page.locator('#bitrate-select');
     }
 
@@ -123,6 +125,7 @@ class RoomPage {
         await expect(this.localScreenTile).toBeVisible();
         await expect(this.resolutionSelect).toBeDisabled();
         await expect(this.frameRateSelect).toBeDisabled();
+        await expect(this.audioEnabledCheckbox).toBeDisabled();
         await expect(this.bitrateSelect).toBeDisabled();
     }
 
@@ -135,6 +138,7 @@ class RoomPage {
         await expect(this.localScreenTile).toHaveCount(0);
         await expect(this.resolutionSelect).toBeEnabled();
         await expect(this.frameRateSelect).toBeEnabled();
+        await expect(this.audioEnabledCheckbox).toBeEnabled();
         await expect(this.bitrateSelect).toBeEnabled();
         await expect(this.connectionStatus).toHaveText('Conectado');
     }

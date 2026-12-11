@@ -10,8 +10,10 @@ const thumbnailStrip = document.getElementById('thumbnail-strip');
 const participantsHeading = document.getElementById('participants-heading');
 const placeholder = document.getElementById('placeholder-card');
 const shareButton = document.getElementById('share-btn');
+const fullscreenButton = document.getElementById('fullscreen-btn');
 const resolutionSelect = document.getElementById('resolution-select');
 const frameRateSelect = document.getElementById('frame-rate-select');
+const audioEnabledCheckbox = document.getElementById('audio-enabled');
 const bitrateSelect = document.getElementById('bitrate-select');
 const codecStatus = document.getElementById('codec-status');
 const localScreenId = '__local-screen__';
@@ -26,6 +28,7 @@ const mediaService = new window.WebRtcService({
             shareButton.className = 'btn-danger';
             resolutionSelect.disabled = true;
             frameRateSelect.disabled = true;
+            audioEnabledCheckbox.disabled = true;
             bitrateSelect.disabled = true;
             addVideoTile(localScreenId, stream);
         },
@@ -34,6 +37,7 @@ const mediaService = new window.WebRtcService({
             shareButton.className = 'btn-success';
             resolutionSelect.disabled = false;
             frameRateSelect.disabled = false;
+            audioEnabledCheckbox.disabled = false;
             bitrateSelect.disabled = false;
             removeVideoTile(localScreenId);
         },
@@ -81,7 +85,6 @@ function showConnectionError(message) {
     connectionStatus.classList.remove('connection-status-connected');
     connectionStatus.classList.add('connection-status-error');
     shareButton.disabled = true;
-    updateConnectionStatusVisibility();
 }
 
 function showReconnecting(attempt, delayMs, hasConnectedBefore) {
@@ -89,7 +92,6 @@ function showReconnecting(attempt, delayMs, hasConnectedBefore) {
     connectionStatus.innerText = `${hasConnectedBefore ? 'Reconectando' : 'Conectando'}... `
         + `tentativa ${attempt} (nova tentativa em ${Math.ceil(delayMs / 1000)} s)`;
     connectionStatus.classList.remove('connection-status-connected', 'connection-status-error');
-    updateConnectionStatusVisibility();
 }
 
 function handleRoomJoined(data, reconnected) {
@@ -120,7 +122,6 @@ function handleRoomJoined(data, reconnected) {
         mediaService.addPeer(peerId);
     }
     updateParticipantList();
-    updateConnectionStatusVisibility();
 }
 
 function handlePeerJoined(peerId) {
@@ -172,7 +173,6 @@ function addVideoTile(id, stream) {
     let card = document.getElementById(`card-${id}`);
     if (card) {
         card.querySelector('video').srcObject = stream;
-        updateConnectionStatusVisibility();
         return;
     }
 
@@ -203,6 +203,19 @@ function addVideoTile(id, stream) {
     video.playsInline = true;
     video.muted = isLocalScreen;
     video.srcObject = stream;
+    video.addEventListener('webkitbeginfullscreen', updateFullscreenButton);
+    video.addEventListener('webkitendfullscreen', updateFullscreenButton);
+    if (!isLocalScreen) {
+        let lastPlaybackState;
+        const reportPlaybackState = state => {
+            if (state === lastPlaybackState) return;
+            lastPlaybackState = state;
+            roomService.reportDiagnostic('video_playback_state', state, id);
+        };
+        for (const state of ['loadedmetadata', 'playing', 'waiting', 'stalled', 'error']) {
+            video.addEventListener(state, () => reportPlaybackState(state));
+        }
+    }
 
     card.appendChild(header);
     card.appendChild(video);
@@ -212,11 +225,11 @@ function addVideoTile(id, stream) {
         card.classList.add('is-main');
         mainVideoContainer.appendChild(card);
         placeholder.hidden = true;
+        updateFullscreenButton();
     } else {
         card.classList.add('is-thumbnail');
         thumbnailStrip.appendChild(card);
     }
-    updateConnectionStatusVisibility();
 }
 
 function setMainVideo(id) {
@@ -239,6 +252,7 @@ function setMainVideo(id) {
     mainVideoContainer.appendChild(selectedCard);
     mainVideoId = id;
     placeholder.hidden = true;
+    updateFullscreenButton();
 }
 
 function removeVideoTile(id) {
@@ -253,9 +267,10 @@ function removeVideoTile(id) {
         const nextThumbnail = thumbnailStrip.firstElementChild;
         if (nextThumbnail) {
             setMainVideo(nextThumbnail.id.substring('card-'.length));
+        } else {
+            updateFullscreenButton();
         }
     }
-    updateConnectionStatusVisibility();
     checkPlaceholder();
 }
 
@@ -270,14 +285,50 @@ function updateParticipantList() {
     participantsHeading.innerText = `Na sala (${participantIds.size})`;
 }
 
-function updateConnectionStatusVisibility() {
-    connectionStatus.hidden = !hasConnectionError
-        && !isReconnecting
-        && Boolean(document.querySelector('.video-tile'));
-}
-
 function checkPlaceholder() {
     placeholder.hidden = Boolean(mainVideoId);
+}
+
+function getMainVideo() {
+    return mainVideoId
+        ? document.getElementById(`card-${mainVideoId}`)?.querySelector('video') || null
+        : null;
+}
+
+function updateFullscreenButton() {
+    const video = getMainVideo();
+    const isFullscreen = video && (
+        document.fullscreenElement === video
+        || video.webkitDisplayingFullscreen
+    );
+    fullscreenButton.disabled = !video;
+    fullscreenButton.innerText = isFullscreen ? 'Sair da tela cheia' : 'Tela cheia';
+    fullscreenButton.setAttribute('aria-pressed', String(Boolean(isFullscreen)));
+}
+
+async function toggleVideoFullscreen() {
+    const video = getMainVideo();
+    if (!video) return;
+
+    try {
+        if (document.fullscreenElement) {
+            await document.exitFullscreen();
+        } else if (video.webkitDisplayingFullscreen) {
+            video.webkitExitFullscreen();
+        } else if (typeof video.requestFullscreen === 'function') {
+            await video.requestFullscreen();
+        } else if (typeof video.webkitEnterFullscreen === 'function') {
+            video.webkitEnterFullscreen();
+        } else {
+            throw new Error('Este navegador não oferece tela cheia para vídeos.');
+        }
+        updateFullscreenButton();
+    } catch (error) {
+        console.error('Não foi possível abrir a transmissão em tela cheia.', error);
+        connectionStatus.innerText = 'Não foi possível abrir a transmissão em tela cheia.';
+        connectionStatus.classList.remove('connection-status-connected');
+        connectionStatus.classList.add('connection-status-error');
+    }
 }
 
 function leaveRoom() {
@@ -290,8 +341,13 @@ function leaveRoom() {
 shareButton.addEventListener('click', () => {
     const [width, height] = resolutionSelect.value.split('x').map(Number);
     const frameRate = Number(frameRateSelect.value);
+    const audio = audioEnabledCheckbox.checked;
     const maxBitrate = Number(bitrateSelect.value);
-    mediaService.toggleScreenShare({ width, height, frameRate, maxBitrate });
+    mediaService.toggleScreenShare({ width, height, frameRate, audio, maxBitrate });
 });
+fullscreenButton.addEventListener('click', () => {
+    void toggleVideoFullscreen();
+});
+document.addEventListener('fullscreenchange', updateFullscreenButton);
 document.querySelector('.btn-danger:last-child').addEventListener('click', leaveRoom);
 connect();

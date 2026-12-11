@@ -31,7 +31,8 @@ class WebRtcService {
             restartAttempted: false,
             pendingCandidates: [],
             localSenders: new Map(),
-            reportedCandidatePair: null
+            reportedCandidatePair: null,
+            videoStatsTimer: null
         };
         this.peerConnections.set(peerId, peerConnection);
         this.peerStates.set(peerId, state);
@@ -63,10 +64,26 @@ class WebRtcService {
                 this.handlers.onRemoteStream(peerId, event.streams[0]);
             }
             if (event.track.kind === 'video') {
+                this.handlers.onDiagnostic?.(
+                    'remote_video_track_state',
+                    event.track.readyState || 'received',
+                    peerId);
+                for (const trackState of ['mute', 'unmute', 'ended']) {
+                    event.track.addEventListener(trackState, () => {
+                        this.handlers.onDiagnostic?.(
+                            'remote_video_track_state',
+                            trackState === 'unmute' ? 'unmuted' : trackState === 'mute' ? 'muted' : 'ended',
+                            peerId);
+                    }, { once: trackState === 'ended' });
+                }
                 event.track.addEventListener(
                     'ended',
-                    () => this.handlers.onRemoteStreamEnded(peerId),
+                    () => {
+                        this.stopVideoStats(state);
+                        this.handlers.onRemoteStreamEnded(peerId);
+                    },
                     { once: true });
+                this.startVideoStats(peerId, peerConnection, state);
             }
         };
 
@@ -197,7 +214,7 @@ class WebRtcService {
         }
     }
 
-    async toggleScreenShare({ width, height, frameRate, maxBitrate = 4_000_000 }) {
+    async toggleScreenShare({ width, height, frameRate, audio = true, maxBitrate = 4_000_000 }) {
         if (this.localStream) {
             await this.stopScreenShare();
             return;
@@ -212,7 +229,7 @@ class WebRtcService {
                     height: { ideal: height },
                     frameRate: { ideal: frameRate }
                 },
-                audio: true
+                audio
             });
             const videoTrack = this.localStream.getVideoTracks()[0];
             if (!videoTrack) {
@@ -274,6 +291,8 @@ class WebRtcService {
 
     removePeer(peerId) {
         const peerConnection = this.peerConnections.get(peerId);
+        const state = this.peerStates.get(peerId);
+        this.stopVideoStats(state);
         if (peerConnection) {
             peerConnection.close();
             this.peerConnections.delete(peerId);
@@ -290,7 +309,8 @@ class WebRtcService {
 
     dispose() {
         this.stopScreenShare();
-        for (const peerConnection of this.peerConnections.values()) {
+        for (const [peerId, peerConnection] of this.peerConnections) {
+            this.stopVideoStats(this.peerStates.get(peerId));
             peerConnection.close();
         }
         this.peerConnections.clear();
@@ -416,6 +436,63 @@ class WebRtcService {
             }
         } catch (error) {
             console.warn(`Não foi possível consultar o codec de vídeo de ${peerId}.`, error);
+        }
+    }
+
+    startVideoStats(peerId, peerConnection, state) {
+        if (state.videoStatsTimer) return;
+        void this.reportVideoStats(peerId, peerConnection);
+        state.videoStatsTimer = setInterval(
+            () => void this.reportVideoStats(peerId, peerConnection),
+            15_000);
+        state.videoStatsTimer.unref?.();
+    }
+
+    stopVideoStats(state) {
+        if (!state?.videoStatsTimer) return;
+        clearInterval(state.videoStatsTimer);
+        state.videoStatsTimer = null;
+    }
+
+    async reportVideoStats(peerId, peerConnection) {
+        try {
+            const stats = await peerConnection.getStats();
+            let receivedFrames = 0;
+            let decodedFrames = 0;
+            let encodedFrames = 0;
+            let hasInboundVideo = false;
+            let hasOutboundVideo = false;
+
+            for (const report of stats.values()) {
+                if (report.type === 'inbound-rtp'
+                    && (report.kind === 'video' || report.mediaType === 'video')) {
+                    hasInboundVideo = true;
+                    receivedFrames += Number.isFinite(report.framesReceived)
+                        ? report.framesReceived
+                        : 0;
+                    decodedFrames += Number.isFinite(report.framesDecoded)
+                        ? report.framesDecoded
+                        : 0;
+                } else if (report.type === 'outbound-rtp'
+                    && (report.kind === 'video' || report.mediaType === 'video')) {
+                    hasOutboundVideo = true;
+                    encodedFrames += Number.isFinite(report.framesEncoded)
+                        ? report.framesEncoded
+                        : 0;
+                }
+            }
+
+            const counter = value => Math.min(99_999_999, Math.max(0, Math.floor(value)));
+            const state = `i${hasInboundVideo ? counter(receivedFrames) : 'x'}`
+                + `_d${hasInboundVideo ? counter(decodedFrames) : 'x'}`
+                + `_o${hasOutboundVideo ? counter(encodedFrames) : 'x'}`;
+            this.handlers.onDiagnostic?.('video_rtp_stats', state, peerId);
+        } catch (error) {
+            console.warn(`Não foi possível consultar os quadros de vídeo de ${peerId}.`, error);
+            this.handlers.onDiagnostic?.(
+                'video_rtp_stats_error',
+                error?.name || 'Error',
+                peerId);
         }
     }
 
