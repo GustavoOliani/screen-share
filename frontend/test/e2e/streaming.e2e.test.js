@@ -84,6 +84,8 @@ describe('Regras de negócio do compartilhamento de tela', { timeout: 120_000 },
         await viewer.expectRemoteScreenColor('red');
         await expect(viewer.fullscreenButton).toBeVisible();
         await expect(viewer.fullscreenButton).toBeInViewport();
+        await expect(viewer.fullscreenButton).toHaveAttribute('aria-label', 'Tela cheia');
+        await expect(viewer.fullscreenButton.locator('svg')).toBeVisible();
 
         await viewer.page.evaluate(() => {
             const video = document.querySelector('#main-video-container .video-tile.is-main video');

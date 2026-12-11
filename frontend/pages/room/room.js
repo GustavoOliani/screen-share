@@ -11,6 +11,7 @@ const participantsHeading = document.getElementById('participants-heading');
 const placeholder = document.getElementById('placeholder-card');
 const shareButton = document.getElementById('share-btn');
 const fullscreenButton = document.getElementById('fullscreen-btn');
+const fullscreenIcon = document.getElementById('fullscreen-icon');
 const resolutionSelect = document.getElementById('resolution-select');
 const frameRateSelect = document.getElementById('frame-rate-select');
 const audioEnabledCheckbox = document.getElementById('audio-enabled');
@@ -302,7 +303,12 @@ function updateFullscreenButton() {
         || video.webkitDisplayingFullscreen
     );
     fullscreenButton.hidden = !video;
-    fullscreenButton.innerText = isFullscreen ? 'Sair da tela cheia' : 'Tela cheia';
+    const label = isFullscreen ? 'Sair da tela cheia' : 'Tela cheia';
+    fullscreenButton.setAttribute('aria-label', label);
+    fullscreenButton.title = label;
+    fullscreenIcon.setAttribute('d', isFullscreen
+        ? 'M9 3v6H3M15 3v6h6M21 15h-6v6M9 21v-6H3'
+        : 'M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4M21 15v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4');
     fullscreenButton.setAttribute('aria-pressed', String(Boolean(isFullscreen)));
 }
 

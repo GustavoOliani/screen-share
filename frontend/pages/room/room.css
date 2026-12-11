@@ -7,8 +7,15 @@ button {
 .btn-success:hover { background-color: #388E3C; }
 .btn-danger { background-color: #F44336; color: white; }
 .btn-danger:hover { background-color: #D32F2F; }
-.btn-secondary { background-color: #3a3a3a; color: white; white-space: nowrap; }
+.btn-secondary {
+    display: flex; width: 44px; height: 44px; padding: 0; align-items: center;
+    justify-content: center; background-color: #3a3a3a; color: white;
+}
 .btn-secondary:hover { background-color: #555; }
+.btn-secondary svg {
+    width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round;
+}
 #room-screen { display: flex; flex-direction: column; width: 100%; height: 100%; }
 #room-header {
     background-color: #1e1e1e; padding: 12px 20px; display: flex; justify-content: space-between;
