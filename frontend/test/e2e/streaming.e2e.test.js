@@ -74,6 +74,26 @@ describe('Regras de negócio do compartilhamento de tela', { timeout: 120_000 },
         assert.deepEqual(pageErrors, []);
     });
 
+    test('Reconecta a sinalização e renegocia o vídeo após uma queda do WebSocket', async () => {
+        await host.startScreenShare();
+        await viewer.expectRemoteScreenColor('red');
+        const previousViewerId = await viewer.page.locator('#user-id-display').innerText();
+
+        await viewer.page.evaluate(() =>
+            window.__screenShareE2E.closeSignalingConnection());
+
+        await expect(viewer.connectionStatus).toBeVisible();
+        await expect(viewer.connectionStatus).toContainText('Reconectando');
+        await expect.poll(async () =>
+            viewer.page.locator('#user-id-display').innerText())
+            .not.toBe(previousViewerId);
+        await viewer.expectParticipantCount(2);
+        await host.expectParticipantCount(2);
+        await expect(viewer.shareButton).toBeEnabled();
+        await viewer.expectRemoteScreenColor('red');
+        assert.deepEqual(pageErrors, []);
+    });
+
     test('Fechar a janela compartilhada encerra a captura e restaura os controles', async () => {
         await host.startScreenShare();
         await viewer.expectRemoteScreenColor('red');

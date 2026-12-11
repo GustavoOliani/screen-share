@@ -18,6 +18,14 @@ O projeto está separado em `frontend/` (site estático) e `backend/` (Spring Bo
 
 O backend lê a porta fornecida pela plataforma (`PORT`) e só aceita a origem configurada em `FRONTEND_ORIGIN`. A senha não deve ser colocada no código nem no frontend.
 
+### Reconexão e telemetria
+
+Se a conexão WebSocket cair, o frontend tenta entrar novamente automaticamente, com espera crescente e limitada a 30 segundos. Ao voltar, ele atualiza os participantes e renegocia as conexões de vídeo sem encerrar a captura de tela local. Saída manual e rejeição de entrada, como senha incorreta, não iniciam novas tentativas.
+
+Para investigar falhas, consulte **Logs** do serviço de backend na Render. O backend registra conexões WebSocket, entradas e saídas da sala e eventos de diagnóstico do cliente, incluindo estados ICE/WebRTC e tipos dos candidatos selecionados. Esses eventos são enviados quando o cliente consegue entrar na sala; uma fila temporária no navegador conserva até 50 eventos durante uma queda para enviá-los após a reconexão.
+
+A telemetria não envia senha, SDP, candidatos ICE brutos, endereços IP ou dados de captura, e não usa um serviço externo. A disponibilidade e retenção dos logs seguem as regras da plataforma.
+
 ### Publicar o frontend em outro serviço estático
 
 Se não usar o Blueprint, crie um serviço de site estático apontando para o repositório e configure:

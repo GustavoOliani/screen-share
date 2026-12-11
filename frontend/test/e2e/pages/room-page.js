@@ -8,7 +8,9 @@ function installScreenCaptureSimulation() {
         replaceTrackTargets: []
     };
     const captures = [];
+    const signalingSockets = [];
     const NativePeerConnection = window.RTCPeerConnection;
+    const NativeWebSocket = window.WebSocket;
     const nativeAddTrack = NativePeerConnection.prototype.addTrack;
     const nativeRemoveTrack = NativePeerConnection.prototype.removeTrack;
 
@@ -35,6 +37,14 @@ function installScreenCaptureSimulation() {
                 metrics.negotiationNeeded += 1;
             });
             return peerConnection;
+        }
+    });
+
+    window.WebSocket = new Proxy(NativeWebSocket, {
+        construct(target, args, newTarget) {
+            const socket = Reflect.construct(target, args, newTarget);
+            signalingSockets.push(socket);
+            return socket;
         }
     });
 
@@ -67,6 +77,11 @@ function installScreenCaptureSimulation() {
     window.__screenShareE2E = {
         captures,
         metrics,
+        closeSignalingConnection() {
+            const socket = signalingSockets.at(-1);
+            if (!socket) throw new Error('No signaling connection is active.');
+            socket.close();
+        },
         simulateWindowClosed() {
             const capture = captures.at(-1);
             if (!capture) throw new Error('No simulated screen capture is active.');

@@ -1,5 +1,6 @@
 let myId;
 let hasConnectionError = false;
+let isReconnecting = false;
 let mainVideoId;
 const participantIds = new Set();
 const peerVideoCodecs = new Map();
@@ -37,6 +38,7 @@ const mediaService = new window.WebRtcService({
             removeVideoTile(localScreenId);
         },
         onIceConnectionState: handleIceConnectionState,
+        onDiagnostic: (...args) => roomService.reportDiagnostic(...args),
         onVideoCodec: updatePeerVideoCodec,
         onError: reportMediaError
     }
@@ -49,6 +51,7 @@ const roomService = new window.RoomService({
     onAnswer: (peerId, answer) => mediaService.handleAnswer(peerId, answer),
     onCandidate: (peerId, candidate) => mediaService.handleCandidate(peerId, candidate),
     onConnectionError: showConnectionError,
+    onReconnecting: showReconnecting,
     onMessageError: (error) => reportMediaError(
         'Não foi possível processar uma mensagem de sinalização.',
         error)
@@ -73,16 +76,37 @@ function connect() {
 
 function showConnectionError(message) {
     hasConnectionError = true;
+    isReconnecting = false;
     connectionStatus.innerText = message;
     connectionStatus.classList.remove('connection-status-connected');
     connectionStatus.classList.add('connection-status-error');
     shareButton.disabled = true;
+    updateConnectionStatusVisibility();
 }
 
-function handleRoomJoined(data) {
+function showReconnecting(attempt, delayMs, hasConnectedBefore) {
+    isReconnecting = true;
+    connectionStatus.innerText = `${hasConnectedBefore ? 'Reconectando' : 'Conectando'}... `
+        + `tentativa ${attempt} (nova tentativa em ${Math.ceil(delayMs / 1000)} s)`;
+    connectionStatus.classList.remove('connection-status-connected', 'connection-status-error');
+    updateConnectionStatusVisibility();
+}
+
+function handleRoomJoined(data, reconnected) {
+    if (reconnected) {
+        const previousPeerIds = [...participantIds].filter(id => id !== myId);
+        mediaService.removeAllPeers();
+        for (const peerId of previousPeerIds) {
+            removeVideoTile(peerId);
+        }
+        participantIds.clear();
+    }
+
     myId = data.senderId;
     mediaService.setLocalParticipantId(myId);
     document.getElementById('user-id-display').innerText = `Seu ID: ${myId.slice(0, 8)}`;
+    hasConnectionError = false;
+    isReconnecting = false;
     connectionStatus.innerText = 'Conectado';
     connectionStatus.classList.remove('connection-status-error');
     connectionStatus.classList.add('connection-status-connected');
@@ -96,6 +120,7 @@ function handleRoomJoined(data) {
         mediaService.addPeer(peerId);
     }
     updateParticipantList();
+    updateConnectionStatusVisibility();
 }
 
 function handlePeerJoined(peerId) {
@@ -107,6 +132,7 @@ function handlePeerJoined(peerId) {
 
 function reportMediaError(message, error) {
     console.error(message, error);
+    if (isReconnecting) return;
     connectionStatus.innerText = message;
     connectionStatus.classList.remove('connection-status-connected');
     connectionStatus.classList.add('connection-status-error');
@@ -115,7 +141,7 @@ function reportMediaError(message, error) {
 function handleIceConnectionState(peerId, state) {
     if (state === 'failed') {
         reportMediaError(`Não foi possível conectar o vídeo com ${peerId.slice(0, 8)}.`, null);
-    } else if (!hasConnectionError) {
+    } else if (!hasConnectionError && !isReconnecting) {
         connectionStatus.innerText = 'Conectado';
         connectionStatus.classList.remove('connection-status-error');
         connectionStatus.classList.add('connection-status-connected');
@@ -245,7 +271,9 @@ function updateParticipantList() {
 }
 
 function updateConnectionStatusVisibility() {
-    connectionStatus.hidden = Boolean(document.querySelector('.video-tile'));
+    connectionStatus.hidden = !hasConnectionError
+        && !isReconnecting
+        && Boolean(document.querySelector('.video-tile'));
 }
 
 function checkPlaceholder() {

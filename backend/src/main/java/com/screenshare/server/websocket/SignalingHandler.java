@@ -2,6 +2,8 @@ package com.screenshare.server.websocket;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -15,6 +17,7 @@ import java.util.Map;
 @Component
 public class SignalingHandler extends TextWebSocketHandler {
 
+    private static final Logger logger = LoggerFactory.getLogger(SignalingHandler.class);
     private static final int MAX_MESSAGE_BYTES = 64 * 1024;
 
     private final SignalingService signalingService;
@@ -27,6 +30,7 @@ public class SignalingHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         signalingService.registerSession(session);
+        logger.info("WebSocket connected sessionId={}", session.getId());
     }
 
     @Override
@@ -55,5 +59,6 @@ public class SignalingHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         signalingService.removeSession(session);
+        logger.info("WebSocket closed sessionId={} statusCode={}", session.getId(), status.getCode());
     }
 }

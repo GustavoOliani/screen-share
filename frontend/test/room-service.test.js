@@ -55,16 +55,22 @@ function createService() {
         'onMessageError',
         'onOffer',
         'onPeerJoined',
-        'onPeerLeft'
+        'onPeerLeft',
+        'onReconnecting'
     ].map(name => [name, spy()]));
     return { handlers, service: new RoomService(handlers) };
 }
 
-function openSocket(service) {
+function openSocket(service, joined = true) {
     service.connect({ url: 'wss://server.test/signal', password: 'secret' });
     const socket = service.socket;
     socket.readyState = FakeWebSocket.OPEN;
     socket.onopen();
+    if (joined) {
+        service.isJoined = true;
+        service.hasJoinedBefore = true;
+        service.clearJoinTimeout();
+    }
     return socket;
 }
 
@@ -126,7 +132,7 @@ test('disconnect closes an active socket and does not close an already closing o
 
 test('dispatches JOINED and peer membership messages', async () => {
     const { handlers, service } = createService();
-    const socket = openSocket(service);
+    const socket = openSocket(service, false);
 
     await socket.onmessage({
         data: JSON.stringify({ type: 'ROOM_JOINED', senderId: 'me', peers: [] })
@@ -135,7 +141,10 @@ test('dispatches JOINED and peer membership messages', async () => {
     await service.handleMessage({ type: 'PEER_LEFT', senderId: 'peer-b' });
     await service.handleMessage({ type: 'UNKNOWN' });
 
-    assert.deepEqual(handlers.onJoined.calls, [[{ type: 'ROOM_JOINED', senderId: 'me', peers: [] }]]);
+    assert.deepEqual(handlers.onJoined.calls, [[
+        { type: 'ROOM_JOINED', senderId: 'me', peers: [] },
+        false
+    ]]);
     assert.deepEqual(handlers.onPeerJoined.calls, [['peer-a']]);
     assert.deepEqual(handlers.onPeerLeft.calls, [['peer-b']]);
 });
@@ -189,18 +198,19 @@ test('reports each connection failure only once across error and close events', 
 
     socket.onerror();
     socket.onclose();
-    service.reportConnectionError('another error');
 
-    assert.deepEqual(handlers.onConnectionError.calls, [['Erro de conexão com o servidor.']]);
+    assert.equal(handlers.onReconnecting.calls.length, 1);
+    assert.deepEqual(handlers.onConnectionError.calls, []);
+    service.disconnect();
 });
 
-test('reports an unexpected close but ignores intentional and already-reported closes', () => {
+test('retries unexpected closes but ignores intentional disconnects', () => {
     const unexpected = createService();
     const unexpectedSocket = openSocket(unexpected.service);
     unexpectedSocket.onclose();
-    assert.deepEqual(unexpected.handlers.onConnectionError.calls, [
-        ['Conexão com o servidor encerrada.']
-    ]);
+    assert.equal(unexpected.handlers.onReconnecting.calls.length, 1);
+    assert.deepEqual(unexpected.handlers.onConnectionError.calls, []);
+    unexpected.service.disconnect();
 
     const intentional = createService();
     const intentionalSocket = openSocket(intentional.service);
@@ -212,7 +222,39 @@ test('reports an unexpected close but ignores intentional and already-reported c
     const erroredSocket = openSocket(errored.service);
     erroredSocket.onerror();
     erroredSocket.onclose();
-    assert.deepEqual(errored.handlers.onConnectionError.calls, [
-        ['Erro de conexão com o servidor.']
+    assert.equal(errored.handlers.onReconnecting.calls.length, 1);
+    assert.deepEqual(errored.handlers.onConnectionError.calls, []);
+    errored.service.disconnect();
+});
+
+test('reconnects with backoff, rejoins the room, and flushes queued diagnostics', async () => {
+    const { handlers, service } = createService();
+    const firstSocket = openSocket(service, false);
+    await service.handleMessage({ type: 'ROOM_JOINED', senderId: 'old-id', peers: [] });
+    assert.equal(handlers.onJoined.calls[0][1], false);
+
+    firstSocket.onclose();
+    assert.equal(handlers.onReconnecting.calls[0][0], 1);
+    assert.equal(handlers.onReconnecting.calls[0][2], true);
+
+    await new Promise(resolve => setTimeout(resolve, 1300));
+    const reconnectedSocket = FakeWebSocket.instances.at(-1);
+    assert.notEqual(reconnectedSocket, firstSocket);
+    reconnectedSocket.readyState = FakeWebSocket.OPEN;
+    reconnectedSocket.onopen();
+    await service.handleMessage({ type: 'ROOM_JOINED', senderId: 'new-id', peers: [] });
+
+    assert.deepEqual(handlers.onJoined.calls[1], [
+        { type: 'ROOM_JOINED', senderId: 'new-id', peers: [] },
+        true
     ]);
+    const diagnostics = reconnectedSocket.sent
+        .map(message => JSON.parse(message))
+        .filter(message => message.type === 'DIAGNOSTIC');
+    assert.ok(diagnostics.some(message => message.event === 'socket_closed'));
+    assert.ok(diagnostics.some(message => message.event === 'reconnect_scheduled'));
+    assert.ok(diagnostics.some(message => message.event === 'reconnect_started'));
+    assert.ok(diagnostics.some(message => message.event === 'room_joined'));
+    assert.equal(diagnostics.some(message => Object.hasOwn(message, 'roomPassword')), false);
+    service.disconnect();
 });

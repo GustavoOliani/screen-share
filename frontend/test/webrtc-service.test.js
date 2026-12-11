@@ -180,6 +180,7 @@ function createHarness() {
     console.warn = (...args) => warnings.push(args);
 
     const handlers = Object.fromEntries([
+        'onDiagnostic',
         'onError',
         'onIceConnectionState',
         'onLocalScreenShareEnded',
@@ -610,6 +611,54 @@ test('removes a peer and safely handles unknown peers', () => {
     assert.equal(service.peerConnections.has('bob'), false);
     assert.equal(service.peerStates.has('bob'), false);
     assert.deepEqual(handlers.onVideoCodec.calls, [['bob', null], ['missing', null]]);
+});
+
+test('removes all peer connections without stopping the active local share', async () => {
+    const { FakeStream, FakeTrack, handlers, navigator, service } = createHarness();
+    service.setLocalParticipantId('alice');
+    const firstPeer = service.addPeer('bob');
+    service.addPeer('carol');
+    const stream = new FakeStream([new FakeTrack('video')]);
+    navigator.mediaDevices.getDisplayMedia = async () => stream;
+    await service.toggleScreenShare({ width: 1280, height: 720, frameRate: 30 });
+
+    service.removeAllPeers();
+
+    assert.equal(firstPeer.closeCalls, 1);
+    assert.equal(service.peerConnections.size, 0);
+    assert.equal(service.peerStates.size, 0);
+    assert.equal(service.localStream, stream);
+    assert.equal(stream.getTracks()[0].stopCalls, 0);
+    assert.deepEqual(handlers.onVideoCodec.calls, [['bob', null], ['carol', null]]);
+});
+
+test('reports peer states and the selected ICE candidate types without addresses', async () => {
+    const { handlers, service } = createHarness();
+    const peerConnection = service.addPeer('bob');
+    peerConnection.stats = new Map([
+        ['pair', {
+            type: 'candidate-pair',
+            selected: true,
+            localCandidateId: 'local',
+            remoteCandidateId: 'remote'
+        }],
+        ['local', { type: 'local-candidate', candidateType: 'relay', address: '192.0.2.1' }],
+        ['remote', { type: 'remote-candidate', candidateType: 'srflx', address: '192.0.2.2' }]
+    ]);
+
+    peerConnection.connectionState = 'connected';
+    peerConnection.onconnectionstatechange();
+    peerConnection.iceConnectionState = 'connected';
+    peerConnection.oniceconnectionstatechange();
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.ok(handlers.onDiagnostic.calls.some(call =>
+        JSON.stringify(call) === JSON.stringify(['peer_connection_state', 'connected', 'bob'])));
+    assert.ok(handlers.onDiagnostic.calls.some(call =>
+        JSON.stringify(call) === JSON.stringify(['ice_connection_state', 'connected', 'bob'])));
+    assert.ok(handlers.onDiagnostic.calls.some(call =>
+        JSON.stringify(call) === JSON.stringify(['candidate_pair', 'relay-srflx', 'bob'])));
+    assert.equal(JSON.stringify(handlers.onDiagnostic.calls).includes('192.0.2.'), false);
 });
 
 test('disposes all connections and clears an active screen share', async () => {

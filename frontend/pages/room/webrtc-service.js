@@ -30,14 +30,19 @@ class WebRtcService {
             settingRemoteDescription: false,
             restartAttempted: false,
             pendingCandidates: [],
-            localSenders: new Map()
+            localSenders: new Map(),
+            reportedCandidatePair: null
         };
         this.peerConnections.set(peerId, peerConnection);
         this.peerStates.set(peerId, state);
 
         if (this.localStream) {
             void this.addLocalTracks(peerConnection, this.localStream, state)
-                .catch(error => this.reportError('Não foi possível adicionar as faixas locais.', error));
+                .catch(error => this.reportError(
+                    'Não foi possível adicionar as faixas locais.',
+                    error,
+                    'track_setup_error',
+                    peerId));
         }
 
         peerConnection.onicecandidate = (event) => {
@@ -45,7 +50,11 @@ class WebRtcService {
             try {
                 this.sendSignal('CANDIDATE', peerId, JSON.stringify(event.candidate));
             } catch (error) {
-                this.reportError('Não foi possível enviar um candidato ICE.', error);
+                this.reportError(
+                    'Não foi possível enviar um candidato ICE.',
+                    error,
+                    'candidate_send_error',
+                    peerId);
             }
         };
 
@@ -69,14 +78,21 @@ class WebRtcService {
             } catch (error) {
                 this.reportError(
                     `Não foi possível negociar o vídeo com ${peerId.slice(0, 8)}.`,
-                    error);
+                    error,
+                    'offer_error',
+                    peerId);
             } finally {
                 state.makingOffer = false;
             }
         };
 
         peerConnection.oniceconnectionstatechange = () => {
+            this.handlers.onDiagnostic?.(
+                'ice_connection_state',
+                peerConnection.iceConnectionState,
+                peerId);
             if (peerConnection.iceConnectionState === 'failed') {
+                state.reportedCandidatePair = null;
                 if (!state.restartAttempted) {
                     state.restartAttempted = true;
                     peerConnection.restartIce();
@@ -87,6 +103,16 @@ class WebRtcService {
                 this.handlers.onIceConnectionState(peerId, peerConnection.iceConnectionState);
                 void this.updateVideoCodec(peerId, peerConnection);
             }
+        };
+
+        peerConnection.onconnectionstatechange = () => {
+            this.handlers.onDiagnostic?.(
+                'peer_connection_state',
+                peerConnection.connectionState,
+                peerId);
+        };
+        peerConnection.onsignalingstatechange = () => {
+            this.handlers.onDiagnostic?.('signaling_state', peerConnection.signalingState, peerId);
         };
 
         return peerConnection;
@@ -117,7 +143,11 @@ class WebRtcService {
         } catch (error) {
             state.isSettingRemoteAnswerPending = false;
             state.settingRemoteDescription = false;
-            this.reportError(`Falha ao negociar o vídeo com ${peerId.slice(0, 8)}.`, error);
+            this.reportError(
+                `Falha ao negociar o vídeo com ${peerId.slice(0, 8)}.`,
+                error,
+                'offer_error',
+                peerId);
         }
     }
 
@@ -136,7 +166,11 @@ class WebRtcService {
         } catch (error) {
             state.isSettingRemoteAnswerPending = false;
             state.settingRemoteDescription = false;
-            this.reportError(`Falha ao aceitar a conexão de vídeo com ${peerId.slice(0, 8)}.`, error);
+            this.reportError(
+                `Falha ao aceitar a conexão de vídeo com ${peerId.slice(0, 8)}.`,
+                error,
+                'answer_error',
+                peerId);
         }
     }
 
@@ -154,7 +188,11 @@ class WebRtcService {
             await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
         } catch (error) {
             if (!state.ignoreOffer) {
-                this.reportError(`Falha ao adicionar candidato ICE de ${peerId.slice(0, 8)}.`, error);
+                this.reportError(
+                    `Falha ao adicionar candidato ICE de ${peerId.slice(0, 8)}.`,
+                    error,
+                    'candidate_error',
+                    peerId);
             }
         }
     }
@@ -188,7 +226,7 @@ class WebRtcService {
             }, { once: true });
             this.handlers.onLocalScreenShareStarted(this.localStream);
         } catch (error) {
-            this.reportError('Erro ao iniciar o compartilhamento de tela.', error);
+            this.reportError('Erro ao iniciar o compartilhamento de tela.', error, 'capture_error');
             await this.stopScreenShare();
         }
     }
@@ -215,7 +253,10 @@ class WebRtcService {
             const results = await Promise.allSettled(replacements);
             for (const result of results) {
                 if (result.status === 'rejected') {
-                    this.reportError('Não foi possível encerrar uma faixa de compartilhamento.', result.reason);
+                    this.reportError(
+                        'Não foi possível encerrar uma faixa de compartilhamento.',
+                        result.reason,
+                        'track_stop_error');
                 }
             }
             stream.getTracks().forEach(track => track.stop());
@@ -239,6 +280,12 @@ class WebRtcService {
         }
         this.peerStates.delete(peerId);
         this.handlers.onVideoCodec(peerId, null);
+    }
+
+    removeAllPeers() {
+        for (const peerId of this.peerConnections.keys()) {
+            this.removePeer(peerId);
+        }
     }
 
     dispose() {
@@ -353,6 +400,7 @@ class WebRtcService {
     async updateVideoCodec(peerId, peerConnection) {
         try {
             const stats = await peerConnection.getStats();
+            this.reportSelectedCandidatePair(peerId, stats);
             const videoReports = [...stats.values()].filter(report =>
                 ['outbound-rtp', 'inbound-rtp'].includes(report.type)
                     && (report.kind === 'video' || report.mediaType === 'video')
@@ -371,9 +419,27 @@ class WebRtcService {
         }
     }
 
-    reportError(message, error) {
+    reportError(message, error, event = 'media_error', peerId) {
         console.error(message, error);
+        this.handlers.onDiagnostic?.(event, error?.name || 'Error', peerId);
         this.handlers.onError(message);
+    }
+
+    reportSelectedCandidatePair(peerId, stats) {
+        const selectedPair = [...stats.values()].find(report =>
+            report.type === 'candidate-pair'
+                && (report.selected || (report.nominated && report.state === 'succeeded')));
+        if (!selectedPair) return;
+
+        const localCandidate = stats.get(selectedPair.localCandidateId);
+        const remoteCandidate = stats.get(selectedPair.remoteCandidateId);
+        if (!localCandidate?.candidateType || !remoteCandidate?.candidateType) return;
+
+        const pairType = `${localCandidate.candidateType}-${remoteCandidate.candidateType}`;
+        const state = this.peerStates.get(peerId);
+        if (state?.reportedCandidatePair === pairType) return;
+        if (state) state.reportedCandidatePair = pairType;
+        this.handlers.onDiagnostic?.('candidate_pair', pairType, peerId);
     }
 }
 

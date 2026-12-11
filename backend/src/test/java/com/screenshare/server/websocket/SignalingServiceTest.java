@@ -2,6 +2,9 @@ package com.screenshare.server.websocket;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -9,10 +12,13 @@ import org.springframework.web.socket.WebSocketSession;
 import java.util.Arrays;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 class SignalingServiceTest {
 
     private SignalingService signalingService;
@@ -86,6 +92,44 @@ class SignalingServiceTest {
 
         verify(alice).sendMessage(argThatTextContains(
                 "\"type\":\"PEER_LEFT\"", "\"senderId\":\"bob\""));
+    }
+
+    @Test
+    void acceptsAllowlistedDiagnosticsFromJoinedParticipants(CapturedOutput output) throws Exception {
+        WebSocketSession participant = session("participant");
+        signalingService.registerSession(participant);
+        signalingService.handleMessage(participant, Map.of(
+                "type", "JOIN",
+                "roomPassword", "secret"));
+
+        signalingService.handleMessage(participant, Map.of(
+                "type", "DIAGNOSTIC",
+                "event", "ice_connection_state",
+                "attempt", 1,
+                "state", "checking",
+                "peerId", "peer-1"));
+
+        verify(participant, never()).close(CloseStatus.BAD_DATA);
+        assertTrue(output.getOut().contains(
+                "client_telemetry sessionId=participant event=ice_connection_state "
+                        + "attempt=1 state=checking peerId=peer-1"));
+    }
+
+    @Test
+    void ignoresInvalidDiagnosticValuesWithoutLoggingOrDisconnecting() throws Exception {
+        WebSocketSession participant = session("participant");
+        signalingService.registerSession(participant);
+        signalingService.handleMessage(participant, Map.of(
+                "type", "JOIN",
+                "roomPassword", "secret"));
+
+        signalingService.handleMessage(participant, Map.of(
+                "type", "DIAGNOSTIC",
+                "event", "user-supplied-event",
+                "attempt", 1,
+                "state", "arbitrary details with private data"));
+
+        verify(participant, never()).close(CloseStatus.BAD_DATA);
     }
 
     private static WebSocketSession session(String id) {
