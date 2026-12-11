@@ -78,6 +78,32 @@ describe('Regras de negócio do compartilhamento de tela', { timeout: 120_000 },
         assert.deepEqual(pageErrors, []);
     });
 
+    test('Permite retomar a reprodução quando o navegador bloqueia o autoplay', async () => {
+        await viewer.page.evaluate(() => {
+            const nativePlay = HTMLMediaElement.prototype.play;
+            let shouldReject = true;
+            HTMLMediaElement.prototype.play = function () {
+                if (shouldReject && this.srcObject && !this.muted) {
+                    shouldReject = false;
+                    this.autoplay = false;
+                    this.pause();
+                    return Promise.reject(new DOMException(
+                        'Playback requires a user gesture.',
+                        'NotAllowedError'
+                    ));
+                }
+                return nativePlay.call(this);
+            };
+        });
+
+        await host.startScreenShare();
+        await expect(viewer.playbackButton).toBeVisible();
+        await viewer.playbackButton.click();
+        await viewer.expectRemoteScreenColor('red');
+        await expect(viewer.playbackButton).toBeHidden();
+        assert.deepEqual(pageErrors, []);
+    });
+
     test('Permite abrir a transmissão principal em tela cheia nos navegadores móveis', async () => {
         await viewer.page.setViewportSize({ width: 390, height: 844 });
         await expect(viewer.fullscreenButton).toBeHidden();

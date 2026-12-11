@@ -10,6 +10,7 @@ const thumbnailStrip = document.getElementById('thumbnail-strip');
 const participantsHeading = document.getElementById('participants-heading');
 const placeholder = document.getElementById('placeholder-card');
 const shareButton = document.getElementById('share-btn');
+const playbackButton = document.getElementById('play-video-btn');
 const fullscreenButton = document.getElementById('fullscreen-btn');
 const fullscreenIcon = document.getElementById('fullscreen-icon');
 const resolutionSelect = document.getElementById('resolution-select');
@@ -18,6 +19,7 @@ const audioEnabledCheckbox = document.getElementById('audio-enabled');
 const bitrateSelect = document.getElementById('bitrate-select');
 const codecStatus = document.getElementById('codec-status');
 const localScreenId = '__local-screen__';
+const blockedPlaybackIds = new Set();
 const mediaService = new window.WebRtcService({
     sendSignal: (...args) => roomService.sendSignal(...args),
     iceServers: window.SCREEN_SHARE_CONFIG?.iceServers || [{ urls: 'stun:stun.l.google.com:19302' }],
@@ -173,7 +175,11 @@ function updatePeerVideoCodec(peerId, codec) {
 function addVideoTile(id, stream) {
     let card = document.getElementById(`card-${id}`);
     if (card) {
-        card.querySelector('video').srcObject = stream;
+        const video = card.querySelector('video');
+        video.srcObject = stream;
+        if (id !== localScreenId) {
+            attemptRemoteVideoPlayback(id, video);
+        }
         return;
     }
 
@@ -214,7 +220,13 @@ function addVideoTile(id, stream) {
             roomService.reportDiagnostic('video_playback_state', state, id);
         };
         for (const state of ['loadedmetadata', 'playing', 'waiting', 'stalled', 'error']) {
-            video.addEventListener(state, () => reportPlaybackState(state));
+            video.addEventListener(state, () => {
+                reportPlaybackState(state);
+                if (state === 'playing') {
+                    blockedPlaybackIds.delete(id);
+                    updatePlaybackButton();
+                }
+            });
         }
     }
 
@@ -231,6 +243,32 @@ function addVideoTile(id, stream) {
         card.classList.add('is-thumbnail');
         thumbnailStrip.appendChild(card);
     }
+    if (!isLocalScreen) {
+        attemptRemoteVideoPlayback(id, video);
+    }
+}
+
+function attemptRemoteVideoPlayback(id, video) {
+    let playback;
+    try {
+        playback = video.play();
+    } catch (error) {
+        handleRemoteVideoPlaybackError(id, video, error);
+        return;
+    }
+    playback?.catch(error => handleRemoteVideoPlaybackError(id, video, error));
+}
+
+function handleRemoteVideoPlaybackError(id, video, error) {
+    if (error?.name === 'AbortError' || !video.isConnected || !video.paused) return;
+    if (error?.name === 'NotAllowedError') {
+        blockedPlaybackIds.add(id);
+        updatePlaybackButton();
+        roomService.reportDiagnostic('video_playback_state', 'autoplay_blocked', id);
+        return;
+    }
+    console.warn(`Não foi possível iniciar a transmissão de ${id}.`, error);
+    roomService.reportDiagnostic('video_playback_state', 'play_failed', id);
 }
 
 function setMainVideo(id) {
@@ -261,6 +299,7 @@ function removeVideoTile(id) {
     if (!card) return;
 
     const wasMainVideo = mainVideoId === id;
+    blockedPlaybackIds.delete(id);
     card.remove();
 
     if (wasMainVideo) {
@@ -272,6 +311,7 @@ function removeVideoTile(id) {
             updateFullscreenButton();
         }
     }
+    updatePlaybackButton();
     checkPlaceholder();
 }
 
@@ -310,6 +350,11 @@ function updateFullscreenButton() {
         ? 'M9 3v6H3M15 3v6h6M21 15h-6v6M9 21v-6H3'
         : 'M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4M21 15v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4');
     fullscreenButton.setAttribute('aria-pressed', String(Boolean(isFullscreen)));
+    updatePlaybackButton();
+}
+
+function updatePlaybackButton() {
+    playbackButton.hidden = !mainVideoId || !blockedPlaybackIds.has(mainVideoId);
 }
 
 async function toggleVideoFullscreen() {
@@ -353,6 +398,12 @@ shareButton.addEventListener('click', () => {
 });
 fullscreenButton.addEventListener('click', () => {
     void toggleVideoFullscreen();
+});
+playbackButton.addEventListener('click', () => {
+    const video = getMainVideo();
+    if (video && mainVideoId) {
+        attemptRemoteVideoPlayback(mainVideoId, video);
+    }
 });
 document.addEventListener('fullscreenchange', updateFullscreenButton);
 document.querySelector('.btn-danger:last-child').addEventListener('click', leaveRoom);

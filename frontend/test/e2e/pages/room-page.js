@@ -96,6 +96,7 @@ class RoomPage {
         this.shareButton = page.locator('#share-btn');
         this.connectionStatus = page.locator('#connection-status');
         this.participantsHeading = page.locator('#participants-heading');
+        this.playbackButton = page.locator('#play-video-btn');
         this.fullscreenButton = page.locator('#fullscreen-btn');
         this.localScreenTile = page.locator('#card-__local-screen__');
         this.resolutionSelect = page.locator('#resolution-select');
