@@ -4,17 +4,15 @@ import { fileURLToPath } from 'node:url';
 
 const frontendDirectory = dirname(fileURLToPath(import.meta.url));
 const outputDirectory = resolve(frontendDirectory, 'dist');
-const websocketUrl = process.env.WEBSOCKET_URL?.trim();
+const websocketUrl = process.env.WEBSOCKET_URL?.trim() || '';
 const defaultIceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
 let iceServers = defaultIceServers;
 
-if (!websocketUrl) {
-    throw new Error('Defina WEBSOCKET_URL com o endereço público wss:// do backend.');
-}
-
-const parsedWebSocketUrl = new URL(websocketUrl);
-if (parsedWebSocketUrl.protocol !== 'wss:') {
-    throw new Error('WEBSOCKET_URL deve usar wss:// para o deploy público.');
+if (websocketUrl) {
+    const parsedWebSocketUrl = new URL(websocketUrl);
+    if (parsedWebSocketUrl.protocol !== 'wss:') {
+        throw new Error('WEBSOCKET_URL deve usar wss:// para o deploy público.');
+    }
 }
 
 if (process.env.ICE_SERVERS_JSON?.trim()) {

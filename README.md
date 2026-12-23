@@ -74,7 +74,7 @@ mvn -f backend\pom.xml verify
 
 ## Build do frontend
 
-O build de produção requer `WEBSOCKET_URL` com o endereço público `wss://` do backend. `ICE_SERVERS_JSON` é opcional; se não for definido, o frontend usa o servidor STUN público configurado no projeto.
+Para construir o frontend para uma instalação, defina `WEBSOCKET_URL` com o endereço público `wss://` do backend. `ICE_SERVERS_JSON` é opcional; se não for definido, o frontend usa o servidor STUN público configurado no projeto.
 
 ```powershell
 $env:WEBSOCKET_URL = "wss://seu-backend.example.com/signal"
@@ -82,6 +82,22 @@ node frontend\build.mjs
 ```
 
 O site gerado fica em `frontend/dist`.
+
+## Releases do GitHub
+
+Ao enviar uma tag com prefixo `v` (por exemplo, `v1.0.0`), o GitHub Actions executa os testes, empacota o backend e constrói o frontend sem associá-lo a um servidor específico. Se tudo passar, cria a página da release com notas geradas automaticamente e anexa:
+
+- um `.zip` com o JAR do backend e os arquivos estáticos do frontend;
+- o JAR do backend também separado para download.
+
+Para publicar uma release:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Substitua `v1.0.0` pela versão desejada. O workflow só publica a release depois de os testes e builds passarem. O frontend do pacote sai com o endereço do backend vazio. Para sua instalação, defina `WEBSOCKET_URL` no ambiente e construa e publique o frontend como descrito acima; configure também `ROOM_PASSWORD` no backend. Assim, cada pessoa usa o endereço do próprio backend, sem incluir configuração de uma instalação na release.
 
 ## Publicação
 

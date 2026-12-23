@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Verify backend and build JAR
+        run: mvn -B -f backend/pom.xml verify
+
+      - name: Build frontend
+        working-directory: frontend
+        run: node build.mjs
+
+      - name: Package release assets
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p release/screen-share/backend release/screen-share/frontend
+          cp backend/target/screen-share-web-1.0.0.jar release/screen-share/backend/screen-share-web.jar
+          cp -R frontend/dist/. release/screen-share/frontend/
+          cp backend/target/screen-share-web-1.0.0.jar "release/screen-share-web-${RELEASE_TAG}.jar"
+          (cd release && zip -qr "screen-share-${RELEASE_TAG}.zip" screen-share)
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release/screen-share-*.zip
+            release/screen-share-web-*.jar
